@@ -42,7 +42,7 @@ use windows_sys::Win32::Foundation::{
 };
 use windows_sys::Win32::Networking::WinSock::{
     FD_ACCEPT, FD_CLOSE, FD_CONNECT, FD_READ, FD_WRITE, SOCKET, WSACloseEvent, WSACreateEvent,
-    WSAEVENT, WSAEnumNetworkEvents, WSAEventSelect, WSANETWORKEVENTS,
+    WSAEVENT, WSAEnumNetworkEvents, WSAEventSelect, WSANETWORKEVENTS, WSAResetEvent,
 };
 use windows_sys::Win32::Storage::FileSystem::{FILE_TYPE_PIPE, GetFileType};
 use windows_sys::Win32::System::IO::{
@@ -548,6 +548,11 @@ impl Epoll {
                     )
                 };
                 if rc != 0 {
+                    // WSAEnumNetworkEvents resets `wsa_event` only when it succeeds. Left
+                    // signaled, the WCP re-armed below completes at once, every time:
+                    // observed on Windows 11 as the vsock muxer thread spinning a full
+                    // core on an idle machine (five watches, ~143k wake-ups a second each).
+                    unsafe { WSAResetEvent(watch.wsa_event as WSAEVENT) };
                     EventSet::empty()
                 } else {
                     let mut set = wsa_events_to_set(nev.lNetworkEvents);
